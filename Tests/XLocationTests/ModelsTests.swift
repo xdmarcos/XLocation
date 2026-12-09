@@ -48,10 +48,10 @@ struct LocationAuthorizationTests {
         #expect(LocationAuthorization.always.satisfies(.always))
         #expect(LocationAuthorization.always.satisfies(.whenInUse))
         #expect(LocationAuthorization.whenInUse.satisfies(.whenInUse))
-        #expect(!LocationAuthorization.whenInUse.satisfies(.always))
+        #expect(LocationAuthorization.whenInUse.satisfies(.always) == false)
         for unauthorized in [LocationAuthorization.notDetermined, .restricted, .denied] {
-            #expect(!unauthorized.satisfies(.whenInUse))
-            #expect(!unauthorized.satisfies(.always))
+            #expect(unauthorized.satisfies(.whenInUse) == false)
+            #expect(unauthorized.satisfies(.always) == false)
         }
     }
 }

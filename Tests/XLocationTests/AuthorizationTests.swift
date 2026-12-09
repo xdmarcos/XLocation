@@ -1,7 +1,7 @@
 import Testing
 @testable import XLocation
 
-@Suite("CoreLocationService – authorization")
+@Suite("CoreLocationService – authorization", .timeLimit(.minutes(1)))
 @MainActor
 struct AuthorizationTests {
     /// Short timings so the tests stay fast; the real ones are 1 s and 0.5 s.
@@ -155,7 +155,7 @@ struct AuthorizationTests {
 #if os(iOS)
 import UIKit
 
-@Suite("ApplicationPromptObserver")
+@Suite("ApplicationPromptObserver", .timeLimit(.minutes(1)))
 @MainActor
 struct ApplicationPromptObserverTests {
     @Test("Resign active means a prompt appeared; become active means it closed")

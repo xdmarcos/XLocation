@@ -2,7 +2,7 @@ import CoreLocation
 import Testing
 @testable import XLocation
 
-@Suite("CoreLocationService – currentLocation")
+@Suite("CoreLocationService – currentLocation", .timeLimit(.minutes(1)))
 @MainActor
 struct CurrentLocationTests {
     static let madrid = CLLocation(latitude: 40.4168, longitude: -3.7038)

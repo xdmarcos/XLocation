@@ -2,7 +2,7 @@ import CoreLocation
 import Testing
 @testable import XLocation
 
-@Suite("LocationModel")
+@Suite("LocationModel", .timeLimit(.minutes(1)))
 @MainActor
 struct LocationModelTests {
     static let madrid = CLLocation(latitude: 40.4168, longitude: -3.7038)
@@ -60,25 +60,25 @@ struct LocationModelTests {
 
         model.stopUpdates()
 
-        #expect(!model.isUpdating)
+        #expect(model.isUpdating == false)
         #expect(await waitUntil { service.activeUpdateCount == 0 })
         #expect(model.lastLocation == Self.madrid)
     }
 
     @Test("Calling startUpdates again restarts with the new configuration")
-    func restart() async {
+    func restart() async throws {
         let service = FakeLocationService(authorization: .whenInUse)
         let model = LocationModel(service: service)
         model.startUpdates()
-        #expect(await waitUntil { service.activeUpdateCount == 1 })
+        let replaced = try #require(model.updatesTask)
 
         model.startUpdates(.fitness)
+        await replaced.value
 
-        #expect(await waitUntil { service.startedConfigurations == [.default, .fitness] })
-        #expect(await waitUntil { service.activeUpdateCount == 1 })
-        // The replaced run ending must not mark the new one as stopped.
-        try? await Task.sleep(for: .milliseconds(50))
+        // The replaced run has ended; that must not mark the new one as stopped.
         #expect(model.isUpdating)
+        #expect(service.startedConfigurations == [.default, .fitness])
+        #expect(await waitUntil { service.activeUpdateCount == 1 })
 
         service.send(.location(Self.paris))
         #expect(await waitUntil { model.lastLocation == Self.paris })

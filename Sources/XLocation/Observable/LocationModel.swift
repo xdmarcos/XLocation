@@ -29,7 +29,8 @@ public final class LocationModel {
 
     @ObservationIgnored private let service: any LocationService
     @ObservationIgnored private var authorizationTask: Task<Void, Never>?
-    @ObservationIgnored private var updatesTask: Task<Void, Never>?
+    /// Internal (not private) so tests can wait for a replaced run to finish.
+    @ObservationIgnored private(set) var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var updatesRun: UUID?
 
     public init(service: any LocationService = CoreLocationService()) {

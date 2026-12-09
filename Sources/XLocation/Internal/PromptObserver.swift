@@ -35,7 +35,12 @@ final class ApplicationPromptObserver: PromptObserver {
         let (stream, continuation) = AsyncStream.makeStream(of: PromptEvent.self)
         let center = NotificationCenter.default
 
-        // NotificationCenter tokens aren't Sendable, but removeObserver is thread-safe.
+        // NotificationCenter tokens aren't Sendable, but they're immutable and removeObserver
+        // is thread-safe, so sharing them with onTermination is safe. Observers are added
+        // here, synchronously, so no notification after this call is missed; an async
+        // `notifications(named:)` loop would start later. Once the minimum is iOS 26, switch to
+        // `addObserver(of:for:)` with `UIApplication.WillResignActiveMessage` /
+        // `DidBecomeActiveMessage`: its `ObservationToken` is Sendable, so this goes away.
         nonisolated(unsafe) let resignToken = center.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
         ) { _ in continuation.yield(.appeared) }
