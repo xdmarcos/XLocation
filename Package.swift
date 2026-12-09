@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 
 import PackageDescription
 
@@ -6,10 +6,10 @@ let package = Package(
     name: "XLocation",
     defaultLocalization: "en",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14),
-        .tvOS(.v17),
-        .watchOS(.v10)
+        .iOS("18.6"),
+        .macOS("15.6"),
+        .tvOS("18.6"),
+        .watchOS("11.6")
     ],
     products: [
         .library(

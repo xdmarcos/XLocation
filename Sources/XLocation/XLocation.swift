@@ -29,6 +29,7 @@ public enum LocationManagerError: Error, Equatable {
     case locationUpdatesCouldNotStart
 }
 
+@MainActor
 public class LocationManager: NSObject {
     private let logger: Logger
     private let locationManager: CLLocationManager
@@ -62,7 +63,7 @@ public class LocationManager: NSObject {
         }
     }
 
-    public func locationServicesEnabled() async -> Bool {
+    nonisolated public func locationServicesEnabled() async -> Bool {
         let servicesEnabled = CLLocationManager.locationServicesEnabled()
         logger.info("📍 \(Self.self):\(#line) locationServicesEnabled: \(servicesEnabled)")
         return servicesEnabled
@@ -148,15 +149,15 @@ public class LocationManager: NSObject {
 }
 
 extension LocationManager: CLLocationManagerDelegate {
-    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    nonisolated public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         logger.info("📍 \(Self.self):\(#line) didUpdateLocations with: \(locations)")
     }
 
-    public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    nonisolated public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         logger.error("📍 \(Self.self):\(#line) didFailWithError with: \(error)")
     }
 
-    public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    nonisolated public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         logger.info("📍 \(Self.self):\(#line) locationManagerDidChangeAuthorization with: \(manager.authorizationStatus.rawValue)")
     }
 }
