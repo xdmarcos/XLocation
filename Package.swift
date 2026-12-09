@@ -7,9 +7,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         .iOS("18.6"),
-        .macOS("15.6"),
-        .tvOS("18.6"),
-        .watchOS("11.6")
+        .macOS("15.6")
     ],
     products: [
         .library(
@@ -20,7 +18,7 @@ let package = Package(
         .target(
             name: "XLocation"),
         .testTarget(
-            name: "LocationTests",
+            name: "XLocationTests",
             dependencies: ["XLocation"]),
     ]
 )
