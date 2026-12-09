@@ -1,6 +1,6 @@
 # XLocation refactor plan
 
-Status: **approved** (2026-12-09)
+Status: **implemented** (2026-12-09). All steps done; see the git history for one commit per step.
 
 ## Goals and decisions
 
