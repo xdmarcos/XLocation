@@ -11,6 +11,11 @@ public final class CoreLocationService: LocationService {
     private let promptObserver: (any PromptObserver)?
     private let promptTiming: PromptTiming
 
+    #if os(iOS)
+    /// Creates the Core Location background session; tests replace it with a fake.
+    var makeBackgroundActivity: () -> any BackgroundActivityHandle = { CLBackgroundActivitySession() }
+    #endif
+
     public convenience init() {
         #if os(iOS)
         let promptObserver: (any PromptObserver)? = ApplicationPromptObserver()
