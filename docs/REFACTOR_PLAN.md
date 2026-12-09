@@ -111,6 +111,10 @@ public final class LocationModel {
   - Not asked yet: shows the prompt and suspends until the user answers.
   - Already denied or restricted: returns right away.
   - `.always` requested while the app has `whenInUse`: requests the upgrade. iOS may answer later; the method returns the resulting state.
+  - Knowing when it's done (decided in step 4). iOS doesn't always show a prompt or report a change: the upgrade prompt may already have been used, the user may tap "Keep Only While Using", or an Info.plist key may be missing. So on iOS the service watches the prompt, since a system prompt makes the app resign active:
+    - If no prompt appears within ~1 s, it returns the current permission.
+    - If a prompt appears, it waits until the prompt closes (plus a short grace period for the change to arrive) and returns the resulting permission.
+    - macOS has no upgrade case, so it waits for the change. A missing Info.plist key there is a setup error, documented in the README.
 - **`locationUpdates`**
   - Each call returns its own stream; streams share no state.
   - A stream stops when its consuming task is cancelled, which also stops the underlying Core Location work (no leaks).

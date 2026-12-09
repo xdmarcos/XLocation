@@ -3,7 +3,7 @@ import CoreLocation
 /// The source of the app's location permission. The real one wraps `CLLocationManager`;
 /// tests use a fake.
 @MainActor
-protocol AuthorizationProvider: AnyObject {
+protocol AuthorizationProvider: AnyObject, Sendable {
     /// The current permission.
     var authorization: LocationAuthorization { get }
     /// Asks for "when in use" access. Does nothing if the system won't show a prompt.
