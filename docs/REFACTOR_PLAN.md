@@ -121,9 +121,11 @@ public final class LocationModel {
   2. Restricted → `.authorizationRestricted`
   3. Denied → `.authorizationDenied`
   4. Permission prompt in progress → `.authorizationRequestInProgress`
-  5. A location fix is present → `.location`
-  6. Stationary → `.paused`
-  7. Unavailable → `.unavailable`
+  5. A location fix is present → `.location`, followed by `.paused` if the update is also stationary
+  6. Stationary without a location → `.paused`
+  7. Anything else → `.unavailable`
+
+  Core Location's "stationary" update usually also carries a location, so one update can produce two events (`.location` then `.paused`). Decided during step 3 so that `.paused` is actually delivered.
 
   `accuracyLimited` has no event of its own; the reduced-accuracy location is delivered as `.location`.
 
