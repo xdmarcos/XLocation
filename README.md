@@ -23,7 +23,7 @@ Other platforms aren't supported.
 Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/xdmarcos/XLocation.git", branch: "main")
+.package(url: "https://github.com/xdmarcos/XLocation.git", from: "2.0.0")
 ```
 
 Then add `XLocation` to your target's dependencies.
