@@ -16,7 +16,9 @@ public protocol LocationService: Sendable {
     /// - Already granted at this level, or denied or restricted: returns right away, no prompt.
     /// - Not asked yet: shows the system prompt and waits for the answer.
     /// - Asking for ``AuthorizationLevel/always`` with "when in use" access: asks for the upgrade.
-    ///   If iOS shows no prompt (for example, it was already used), returns the current permission.
+    ///   iOS shows that prompt only once and reports it only as it closes, so the first time this
+    ///   waits for the answer, up to 60 seconds. Later requests get no prompt and return the
+    ///   current permission after about a second.
     func requestAuthorization(_ level: AuthorizationLevel) async -> LocationAuthorization
 
     /// Live location updates for as long as you iterate the stream.

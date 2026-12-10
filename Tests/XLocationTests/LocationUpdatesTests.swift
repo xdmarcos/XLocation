@@ -14,7 +14,8 @@ struct LocationUpdatesTests {
         CoreLocationService(
             authorizationProvider: FakeAuthorizationProvider(.whenInUse),
             updatesProvider: provider,
-            promptObserver: nil
+            promptObserver: nil,
+            alwaysRequests: FakeAlwaysRequestHistory()
         )
     }
 

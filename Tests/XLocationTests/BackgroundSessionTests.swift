@@ -17,7 +17,8 @@ struct BackgroundSessionTests {
         let service = CoreLocationService(
             authorizationProvider: FakeAuthorizationProvider(.whenInUse),
             updatesProvider: FakeLiveUpdatesProvider(),
-            promptObserver: nil
+            promptObserver: nil,
+            alwaysRequests: FakeAlwaysRequestHistory()
         )
         service.makeBackgroundActivity = { activity }
         return service

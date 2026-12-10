@@ -170,9 +170,14 @@ for await authorization in locationService.authorizationUpdates() {
 
 `requestAuthorization` returns the person's answer:
 - **Already granted** at that level, or **denied or restricted:** returns at once, with no prompt.
-- **Not asked yet:** shows the prompt and waits for the answer.
-- **`.always` while the app has `.whenInUse`:** asks for the upgrade. iOS allows this prompt only once.
-  If no prompt appears, or the person keeps "While Using", it returns `.whenInUse`.
+- **Not asked yet:** shows the prompt and waits for the answer. If no prompt appears (for example,
+  the Info.plist usage key is missing), it returns `.notDetermined` after about a second.
+- **`.always` while the app has `.whenInUse`:** asks for the upgrade. iOS shows this prompt only once,
+  and reports it only when it closes, so the first time the call waits for the answer, up to 60 seconds.
+  It returns `.always`, or `.whenInUse` if the person keeps "While Using". The package remembers
+  (in `UserDefaults`) that it asked, so later calls return `.whenInUse` after about a second.
+  If the person doesn't answer within 60 seconds, the call returns `.whenInUse`, and the answer
+  still arrives through `authorizationUpdates()`.
 
 On macOS, a granted permission is always reported as `.always`.
 
@@ -283,9 +288,9 @@ location with *Features ▸ Location* or `xcrun simctl location booted set 40.41
 
 Unit tests use fakes in place of Core Location. Check these in the demo app on a device:
 
-- [ ] First launch: `requestAuthorization(.whenInUse)` shows the prompt; "Allow While Using" returns `.whenInUse`, "Don't Allow" returns `.denied`.
+- [ ] First launch: `requestAuthorization(.whenInUse)` shows the prompt and waits while it's open, however long; "Allow While Using" returns `.whenInUse`, "Don't Allow" returns `.denied`.
 - [ ] Missing Info.plist key (iOS): `requestAuthorization` returns `.notDetermined` after about a second, with no prompt.
-- [ ] Upgrade: with `.whenInUse`, `requestAuthorization(.always)` shows the upgrade prompt once; "Keep Only While Using" returns `.whenInUse`; a second call returns at once.
+- [ ] Upgrade: with `.whenInUse`, `requestAuthorization(.always)` shows the upgrade prompt once and waits while it's open; "Keep Only While Using" returns `.whenInUse` as the prompt closes; a second call returns `.whenInUse` after about a second.
 - [ ] Updates: walking produces `.location` events; staying still produces `.paused`; turning Location Services off produces `.servicesDisabled`, and turning it back on resumes `.location`.
 - [ ] Leaving a screen whose `.task` iterates `locationUpdates()` removes the location indicator.
 - [ ] Background (iOS): with a `BackgroundLocationSession`, updates keep arriving with the app in the background; `invalidate()` stops them.

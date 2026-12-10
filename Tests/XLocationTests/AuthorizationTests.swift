@@ -1,26 +1,47 @@
+import Foundation
 import Testing
 @testable import XLocation
 
 @Suite("CoreLocationService – authorization", .timeLimit(.minutes(1)))
 @MainActor
 struct AuthorizationTests {
-    /// Short timings so the tests stay fast; the real ones are 1 s and 0.5 s.
-    static let fastTiming = PromptTiming(appearanceTimeout: .milliseconds(100), dismissalGrace: .milliseconds(50))
+    /// Short timings so the tests stay fast; the real ones are 1 s, 0.5 s and 60 s.
+    static let fastTiming = PromptTiming(
+        appearanceTimeout: .milliseconds(100),
+        dismissalGrace: .milliseconds(50),
+        answerTimeout: .milliseconds(500)
+    )
+    /// A long answer timeout, to show that a request returned without waiting it out.
+    static let longAnswerTiming = PromptTiming(
+        appearanceTimeout: .milliseconds(100),
+        dismissalGrace: .milliseconds(50),
+        answerTimeout: .seconds(30)
+    )
+    /// Well under `longAnswerTiming.answerTimeout`, well over everything else.
+    static let returnedEarly = Duration.seconds(5)
 
-    let provider: FakeAuthorizationProvider
+    let provider = FakeAuthorizationProvider(.notDetermined)
     let prompts = FakePromptObserver()
+    let history = FakeAlwaysRequestHistory()
 
-    init() {
-        provider = FakeAuthorizationProvider(.notDetermined)
-    }
-
-    func makeService(withPromptObserver: Bool = true) -> CoreLocationService {
+    func makeService(timing: PromptTiming = fastTiming, withPromptObserver: Bool = true) -> CoreLocationService {
         CoreLocationService(
             authorizationProvider: provider,
             updatesProvider: FakeLiveUpdatesProvider(),
             promptObserver: withPromptObserver ? prompts : nil,
-            promptTiming: Self.fastTiming
+            alwaysRequests: history,
+            promptTiming: timing
         )
+    }
+
+    /// Requests `level` and measures how long the request took.
+    func timedRequest(_ level: AuthorizationLevel, timing: PromptTiming) async -> (LocationAuthorization, Duration) {
+        let service = makeService(timing: timing)
+        var result = LocationAuthorization.notDetermined
+        let elapsed = await ContinuousClock().measure {
+            result = await service.requestAuthorization(level)
+        }
+        return (result, elapsed)
     }
 
     // MARK: No request needed
@@ -55,7 +76,7 @@ struct AuthorizationTests {
 
     // MARK: First request
 
-    @Test("Not asked yet: waits for the person's answer, even past the prompt timeout")
+    @Test("Not asked yet: waits for the person's answer, even past the appearance timeout")
     func waitsForAnswer() async {
         provider.onRequest = { [provider, prompts] _ in
             prompts.show()
@@ -64,17 +85,7 @@ struct AuthorizationTests {
 
         #expect(await makeService().requestAuthorization(.whenInUse) == .whenInUse)
         #expect(provider.requests == [.whenInUse])
-    }
-
-    @Test("Not asked yet: asking for always calls requestAlways")
-    func firstRequestForAlways() async {
-        provider.onRequest = { [provider, prompts] _ in
-            prompts.show()
-            provider.change(to: .always, after: .milliseconds(20))
-        }
-
-        #expect(await makeService().requestAuthorization(.always) == .always)
-        #expect(provider.requests == [.always])
+        #expect(prompts.observedLevels == [.whenInUse])
     }
 
     @Test("Not asked yet but no prompt appears (e.g. missing Info.plist key): returns notDetermined")
@@ -83,36 +94,97 @@ struct AuthorizationTests {
         #expect(provider.requests == [.whenInUse])
     }
 
-    // MARK: Upgrade to always
-
-    @Test("Upgrade accepted: returns always")
-    func upgradeAccepted() async {
-        provider.change(to: .whenInUse)
-        provider.onRequest = { [provider, prompts] _ in
-            prompts.show()
-            provider.change(to: .always, after: .milliseconds(20))
+    @Test("Not asked yet, for always: waits for the answer although nothing reports the prompt")
+    func firstRequestForAlways() async {
+        provider.onRequest = { [provider] _ in
+            provider.change(to: .always, after: .milliseconds(300))
         }
 
         #expect(await makeService().requestAuthorization(.always) == .always)
         #expect(provider.requests == [.always])
+        #expect(prompts.observedLevels == [.always])
+        #expect(history.hasAskedForAlways)
     }
 
-    @Test("Upgrade prompt closed without a change ('Keep Only While Using'): returns whenInUse")
+    @Test("Not determined means nothing was asked, so an old 'asked for always' record is cleared")
+    func notDeterminedClearsHistory() async {
+        history.hasAskedForAlways = true
+        provider.onRequest = { [provider] _ in
+            provider.change(to: .always, after: .milliseconds(300))
+        }
+
+        // With the record kept, the request would give up after the 100 ms appearance timeout.
+        #expect(await makeService().requestAuthorization(.always) == .always)
+    }
+
+    @Test("A when-in-use request doesn't count as asking for always")
+    func whenInUseKeepsHistory() async {
+        provider.onRequest = { [provider, prompts] _ in
+            prompts.show()
+            provider.change(to: .whenInUse, after: .milliseconds(20))
+        }
+
+        _ = await makeService().requestAuthorization(.whenInUse)
+
+        #expect(history.hasAskedForAlways == false)
+    }
+
+    // MARK: Upgrade to always
+
+    @Test("First upgrade, accepted: waits for the change and returns always")
+    func upgradeAccepted() async {
+        provider.change(to: .whenInUse)
+        provider.onRequest = { [provider] _ in
+            provider.change(to: .always, after: .milliseconds(300))
+        }
+
+        #expect(await makeService().requestAuthorization(.always) == .always)
+        #expect(provider.requests == [.always])
+        #expect(history.hasAskedForAlways)
+    }
+
+    @Test("First upgrade, 'Keep Only While Using' (iOS 26+: signals only on close): returns whenInUse at once")
     func upgradeKeptWhileUsing() async {
         provider.change(to: .whenInUse)
         provider.onRequest = { [prompts] _ in
-            prompts.show()
-            prompts.dismiss(after: .milliseconds(200))
+            prompts.showAndDismiss(after: .milliseconds(200))
         }
 
+        let (result, elapsed) = await timedRequest(.always, timing: Self.longAnswerTiming)
+
+        #expect(result == .whenInUse)
+        #expect(elapsed < Self.returnedEarly)
+    }
+
+    @Test("First upgrade, 'Keep Only While Using' (iOS 18: signals on appearance and close): returns whenInUse")
+    func upgradeKeptWhileUsingReportedOnAppearance() async {
+        provider.change(to: .whenInUse)
+        provider.onRequest = { [prompts] _ in
+            prompts.show()
+            prompts.dismiss(after: .milliseconds(700))
+        }
+
+        // The dismissal comes after the 500 ms answer timeout; the prompt was seen, so it waits.
         #expect(await makeService().requestAuthorization(.always) == .whenInUse)
     }
 
-    @Test("Upgrade with no prompt (already asked once): returns whenInUse")
-    func upgradeWithoutPrompt() async {
+    @Test("First upgrade, not answered within the answer timeout: returns whenInUse")
+    func upgradeUnanswered() async {
         provider.change(to: .whenInUse)
 
         #expect(await makeService().requestAuthorization(.always) == .whenInUse)
+        #expect(history.hasAskedForAlways)
+    }
+
+    @Test("Upgrade already asked once: iOS shows no prompt, so it returns whenInUse without the long wait")
+    func upgradeAlreadyAsked() async {
+        provider.change(to: .whenInUse)
+        history.hasAskedForAlways = true
+
+        let (result, elapsed) = await timedRequest(.always, timing: Self.longAnswerTiming)
+
+        #expect(result == .whenInUse)
+        #expect(elapsed < Self.returnedEarly)
         #expect(provider.requests == [.always])
     }
 
@@ -152,21 +224,103 @@ struct AuthorizationTests {
     }
 }
 
+@Suite("DefaultsAlwaysRequestHistory")
+@MainActor
+struct DefaultsAlwaysRequestHistoryTests {
+    let suiteName = "XLocationTests.\(UUID().uuidString)"
+
+    @Test("Starts false and keeps what's set, in the given defaults")
+    func storesFlag() throws {
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let history = DefaultsAlwaysRequestHistory(defaults: defaults)
+        #expect(history.hasAskedForAlways == false)
+
+        history.hasAskedForAlways = true
+        #expect(DefaultsAlwaysRequestHistory(defaults: defaults).hasAskedForAlways)
+        #expect(defaults.bool(forKey: DefaultsAlwaysRequestHistory.key))
+    }
+}
+
 #if os(iOS)
 import UIKit
 
-@Suite("ApplicationPromptObserver", .timeLimit(.minutes(1)))
+/// Serialized: these tests post app-wide lifecycle notifications that every observer receives.
+@Suite("SystemPromptObserver", .serialized, .timeLimit(.minutes(1)))
 @MainActor
-struct ApplicationPromptObserverTests {
+struct SystemPromptObserverTests {
+    @MainActor final class Box<Value> {
+        var value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
     @Test("Resign active means a prompt appeared; become active means it closed")
     func mapsLifecycleNotifications() async {
-        var events = ApplicationPromptObserver().promptEvents().makeAsyncIterator()
+        let observer = SystemPromptObserver(requestProgress: { AsyncStream { _ in } })
+        var events = observer.promptEvents(for: .always).makeAsyncIterator()
 
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
         #expect(await events.next() == .appeared)
 
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         #expect(await events.next() == .dismissed)
+    }
+
+    @Test("A when-in-use request reports the service session's request-in-progress diagnostic")
+    func whenInUseUsesRequestProgress() async {
+        let (progress, input) = AsyncStream.makeStream(of: Bool.self)
+        let observer = SystemPromptObserver(requestProgress: { progress })
+        var events = observer.promptEvents(for: .whenInUse).makeAsyncIterator()
+
+        input.yield(true)
+        #expect(await events.next() == .appeared)
+        input.yield(false)
+        #expect(await events.next() == .dismissed)
+    }
+
+    @Test("An always request doesn't open a service session")
+    func alwaysSkipsRequestProgress() {
+        let calls = Box(0)
+        let observer = SystemPromptObserver(requestProgress: {
+            calls.value += 1
+            return AsyncStream { _ in }
+        })
+
+        _ = observer.promptEvents(for: .always)
+
+        #expect(calls.value == 0)
+    }
+
+    @Test("Ending the observation ends the service session's stream")
+    func endingObservationEndsSession() async {
+        let ended = Box(false)
+        let (progress, input) = AsyncStream.makeStream(of: Bool.self)
+        input.onTermination = { _ in Task { @MainActor in ended.value = true } }
+        let observer = SystemPromptObserver(requestProgress: { progress })
+
+        let reader = Task {
+            for await _ in observer.promptEvents(for: .whenInUse) {}
+        }
+        input.yield(true)
+        reader.cancel()
+
+        #expect(await waitUntil { ended.value })
+    }
+
+    @Test("Request-in-progress values become appeared/dismissed events, ignoring repeats")
+    func mapsRequestProgress() async {
+        let progress = AsyncStream<Bool> { continuation in
+            for value in [false, true, true, false, false, true] { continuation.yield(value) }
+            continuation.finish()
+        }
+
+        var events: [PromptEvent] = []
+        for await event in SystemPromptObserver.promptEvents(from: progress) {
+            events.append(event)
+        }
+
+        #expect(events == [.appeared, .dismissed, .appeared])
     }
 }
 #endif

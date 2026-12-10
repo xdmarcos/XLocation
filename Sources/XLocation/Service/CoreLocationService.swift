@@ -9,6 +9,7 @@ public final class CoreLocationService: LocationService {
     private let authorizationProvider: any AuthorizationProvider
     private let updatesProvider: any LiveUpdatesProvider
     private let promptObserver: (any PromptObserver)?
+    private let alwaysRequests: any AlwaysRequestHistory
     private let promptTiming: PromptTiming
 
     #if os(iOS)
@@ -18,14 +19,15 @@ public final class CoreLocationService: LocationService {
 
     public convenience init() {
         #if os(iOS)
-        let promptObserver: (any PromptObserver)? = ApplicationPromptObserver()
+        let promptObserver: (any PromptObserver)? = SystemPromptObserver()
         #else
         let promptObserver: (any PromptObserver)? = nil
         #endif
         self.init(
             authorizationProvider: CoreLocationAuthorizationProvider(),
             updatesProvider: CoreLocationLiveUpdatesProvider(),
-            promptObserver: promptObserver
+            promptObserver: promptObserver,
+            alwaysRequests: DefaultsAlwaysRequestHistory()
         )
     }
 
@@ -33,11 +35,13 @@ public final class CoreLocationService: LocationService {
         authorizationProvider: any AuthorizationProvider,
         updatesProvider: any LiveUpdatesProvider,
         promptObserver: (any PromptObserver)?,
+        alwaysRequests: any AlwaysRequestHistory,
         promptTiming: PromptTiming = .standard
     ) {
         self.authorizationProvider = authorizationProvider
         self.updatesProvider = updatesProvider
         self.promptObserver = promptObserver
+        self.alwaysRequests = alwaysRequests
         self.promptTiming = promptTiming
     }
 
@@ -72,16 +76,31 @@ public final class CoreLocationService: LocationService {
             break
         }
 
+        // How long to wait for a sign of the prompt before concluding there is none.
+        // "When in use" prompts are reported as they appear. The upgrade to Always is reported
+        // only as it closes, so wait for the answer when iOS will show it: the first time
+        // the app asks for Always, or when nothing was decided yet. iOS shows the upgrade
+        // only once, so after that there's nothing to wait for.
+        if current == .notDetermined {
+            // Nothing was asked yet (or the permission was reset), so neither was Always.
+            alwaysRequests.hasAskedForAlways = false
+        }
+        let promptExpected = level == .always && !alwaysRequests.hasAskedForAlways
+        let wait = promptExpected ? promptTiming.answerTimeout : promptTiming.appearanceTimeout
+        if level == .always {
+            alwaysRequests.hasAskedForAlways = true
+        }
+
         // Subscribe before asking, so no change or prompt event can be missed.
         let changes = authorizationProvider.authorizationUpdates()
-        let prompts = promptObserver?.promptEvents()
+        let prompts = promptObserver?.promptEvents(for: level)
 
         switch level {
         case .whenInUse: authorizationProvider.requestWhenInUse()
         case .always: authorizationProvider.requestAlways()
         }
 
-        let result = await answer(after: current, changes: changes, prompts: prompts)
+        let result = await answer(after: current, changes: changes, prompts: prompts, wait: wait)
         Log.logger.info("Authorization request for \(level, privacy: .public) finished: \(result, privacy: .public)")
         return result
     }
@@ -97,13 +116,15 @@ public final class CoreLocationService: LocationService {
     ///
     /// - A change arrives: that's the answer.
     /// - No prompt observer (macOS): only a change ends the wait.
-    /// - No prompt appears in time: the system didn't ask, so the permission stays as it is.
+    /// - No prompt is seen within `wait`: the system didn't ask (or, for the long wait, the
+    ///   person didn't answer yet), so return what's current.
     /// - A prompt appears and closes: wait briefly for the change, then return what's current.
     /// - The calling task is cancelled: return what's current.
     private func answer(
         after current: LocationAuthorization,
         changes: AsyncStream<LocationAuthorization>,
-        prompts: AsyncStream<PromptEvent>?
+        prompts: AsyncStream<PromptEvent>?,
+        wait: Duration
     ) async -> LocationAuthorization {
         let (signals, signal) = AsyncStream.makeStream(of: RequestSignal.self)
         var tasks: [Task<Void, Never>] = []
@@ -120,12 +141,11 @@ public final class CoreLocationService: LocationService {
         })
 
         if let prompts {
-            let timing = promptTiming
             tasks.append(Task {
                 for await event in prompts { signal.yield(.prompt(event)) }
             })
             tasks.append(Task {
-                guard (try? await Task.sleep(for: timing.appearanceTimeout)) != nil else { return }
+                guard (try? await Task.sleep(for: wait)) != nil else { return }
                 signal.yield(.appearanceTimeout)
             })
         }
@@ -146,7 +166,7 @@ public final class CoreLocationService: LocationService {
                 })
             case .appearanceTimeout:
                 if !promptShown {
-                    Log.logger.info("No permission prompt appeared")
+                    Log.logger.info("No permission prompt seen within \(wait, privacy: .public)")
                     return authorizationProvider.authorization
                 }
             case .dismissalGraceEnded:
