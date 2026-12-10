@@ -261,9 +261,27 @@ struct PreviewLocationService: LocationService {
 Open `Package.swift` in Xcode and run the tests (Swift Testing) on an iOS 18.6 simulator and on My Mac.
 The design and the decisions behind it are in [`docs/REFACTOR_PLAN.md`](docs/REFACTOR_PLAN.md).
 
+### Demo app
+
+`Demo/XLocationDemo/XLocationDemo.xcodeproj` is an iOS and macOS test bench that uses the package
+from this repository, not a released version, so it always runs the current code. Open the project,
+choose your team under *Signing & Capabilities* to run it on a device, and use the tabs:
+
+| Tab | What it exercises |
+|---|---|
+| Permission | `authorizationUpdates`, `requestAuthorization(.whenInUse / .always)`, with the answer and how long the call waited |
+| Live | `locationUpdates` with each configuration, a map and the last fix; on iOS, a background session that's restored after a relaunch |
+| One-shot | `currentLocation(timeout:)` with 5, 10 or 30 s |
+| Model | `LocationModel` used directly from a view |
+| Log | Everything above, timestamped; share it from a device with the share button |
+
+Each screen has a view model that receives `any LocationService`, as in an MVVM app; the demo's
+tests (`XLocationDemoTests`) run those view models against a fake service. In the simulator, set a
+location with *Features ▸ Location* or `xcrun simctl location booted set 40.4168,-3.7038`.
+
 ### Manual checks
 
-Unit tests use fakes in place of Core Location. Check these in a test app on a device:
+Unit tests use fakes in place of Core Location. Check these in the demo app on a device:
 
 - [ ] First launch: `requestAuthorization(.whenInUse)` shows the prompt; "Allow While Using" returns `.whenInUse`, "Don't Allow" returns `.denied`.
 - [ ] Missing Info.plist key (iOS): `requestAuthorization` returns `.notDetermined` after about a second, with no prompt.
